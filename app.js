@@ -168,11 +168,11 @@ async function authmiddleware(req, res, next) {
 async function apimiddleware(req,res,next){
 try {
   const apikey=req.headers['x-api-key']
+    if(!apikey) return res.status(401).json({message:"API key is missing"});
   const existingindb=await Api.findOne({apikey});
   const remainingms=await redispublisher.pTTL(`API:${apikey}`)
-  if(!apikey) return res.status(401).json({message:"API key is missing"});
-  if(!Api) return res.status(401).json({message:"API key doesn't exist"})
-  if(apikey==-2)return res.status(401).json({message:"Key Expired"})
+  if(!existingindb) return res.status(401).json({message:"API key doesn't exist"})
+  if(remainingms==-2||remainingms<0)return res.status(401).json({message:"Key Expired"})
   req.apikey=apikey;
   return next()
 } catch (error) {
@@ -232,10 +232,12 @@ app.post('/upgradeplan',authmiddleware,requireredis,async (req,res)=>{
 })
 
 
+
+
 app.post('/generatekey',authmiddleware,requireredis,async(req,res)=>{
   try {
     let apikey=generateapikey();
-    const existing=await Api.findOne({existing:apikey});
+    const existing=await Api.findOne({api:apikey});
     const username=req.user.username
     if(existing) apikey=generateapikey();
     console.log('here ');
@@ -246,17 +248,23 @@ app.post('/generatekey',authmiddleware,requireredis,async(req,res)=>{
     const userid=user._id;
     const limit=2;
    
-    await redispublisher.set(`API:${apikey}`,86400,{PX:5000})
+    try{
+          await redispublisher.set(`API:${apikey}`,apikey,{EX:86400})
+    }
+    catch(err){
+      console.log("Error",err)
+    }
+
   //do redis here
     await Api.create({userid,api:apikey,limit,plan:user.plan,expiry:86400})
-    return res.status(200).json({message:"API key generated successfully"})
+    return res.status(200).json({message:"API key generated successfully",apikey})
 
   } catch (error) {
     return res.status(500).json({message:"Internal Server Error",error})
   }
 })
 
-//---------------------------------------------UNTESTED------------------------------------------
+
 
 app.get('/listkeys',authmiddleware,requireredis,async (req,res)=>{
   
@@ -273,6 +281,20 @@ app.get('/listkeys',authmiddleware,requireredis,async (req,res)=>{
 
 })
 
+app.get('/getkey/:apikey',authmiddleware,requireredis,async (req,res)=>{
+   const apikey=req.params.apikey;
+   if(!apikey) return res.status(400).json({message:"No API key"})
+    const findid=await Api.findOne({api:apikey})
+   if(!findid) return res.status(400).json({message:"API key not found"});
+   return res.status(200).json({message:"API key found",apikey:findid})
+})
+
+
+
+
+
+
+//---------------------------------------------UNTESTED------------------------------------------
 
 app.post('/rotate/:id',authmiddleware,requireredis,async (req,res)=>{
   const id=req.params.id;
@@ -297,6 +319,9 @@ app.post('/revoke/:id',authmiddleware,requireredis,async (req,res)=>{
   await Api.deleteOne({_id:id})
   res.status(200).json({message:"API key revoked successfully"})
 })
+
+
+
 
 
 
