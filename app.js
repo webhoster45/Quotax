@@ -12,6 +12,7 @@ const PORT=process.env.PORT || 5000;
 const Schema=mongoose.Schema;
 const bcrypt=require('bcrypt')
 
+
 const allowedevents=new Set(['api_count','total_requests_per_key']);
 
 const keys={
@@ -101,6 +102,20 @@ async function recordmetrics({eventtype,username,apikey,userid}){
   }else if(eventtype==='total_requests_per_key'){
     await redispublisher.incr(`${keys.totalrequests}:${apikey}`,1);
   }
+}
+
+async function sliding_window(req,res,next){
+          // await redispublisher.set(`API:${apikey}`,apikey,{EX:86400})
+          // await redispublisher.set(`API:${apikey}:count`,0,{EX:86400})
+          // await redispublisher.set(`API:${apikey}:limit`,limit,{EX:86400})
+
+    const apikey=req.headers['x-api-key'];
+    const limit=Number(await redispublisher.get(`API:${apikey}:limit`));
+    const count=Number(await redispublisher.get(`API:${apikey}:count`));
+    if(!limit||!count) return res.status(401).json({message:"API key count or limit doesn't exist"});
+    if(count>=limit) return res.status(429).json({message:"API key limit exceeded"});
+    await redispublisher.incr(`API:${apikey}:count`,1);
+    return next()
 }
 
 
@@ -218,6 +233,7 @@ app.post('/upgradeplan',authmiddleware,requireredis,async (req,res)=>{
     try {
     const {plan,verified}=req.body;
     if(!plan) return res.status(400).json({message:"Invalid credentials"})
+    if(!plans.has(plan)) return res.status(400).json({message:"Invalid Plan"})
     if(!verified) return res.status(401).json({message:"You need to be verified"});
     const username=req.user.username;
     const existinguser=await User.findOne({username});
@@ -245,17 +261,21 @@ app.post('/generatekey',authmiddleware,requireredis,async(req,res)=>{
 
     
     if(!user)  return res.status(400).json({message:"Duplicate: API key exists"});
-    const userid=user._id;
-    const limit=2;
-   
+
+    const limit=null;
+    if (user.plan=='premium') limit=5;
+    else if(user.plan=='pro') limit=10;
+    else limit=2;
+
     try{
           await redispublisher.set(`API:${apikey}`,apikey,{EX:86400})
+          await redispublisher.set(`API:${apikey}:count`,0,{EX:86400})
+          await redispublisher.set(`API:${apikey}:limit`,limit,{EX:86400})
     }
     catch(err){
       console.log("Error",err)
     }
 
-  //do redis here
     await Api.create({userid,api:apikey,limit,plan:user.plan,expiry:86400})
     return res.status(200).json({message:"API key generated successfully",apikey})
 

@@ -9,9 +9,11 @@ Done: 1. API key management
 
 2. Redis-powered rate limiting
 - Track request counts using Redis.
-- Set expiration times with TTL. (start)
+- Set expiration times with TTL. 
 - Implement a sliding-window algorithm.
 - Handle simultaneous requests without exceeding limits due to race conditions.
+
+(start)
 3. Usage analytics
 - Track total requests per API key.
 - Record successful requests and rejected requests.
