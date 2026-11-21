@@ -253,19 +253,24 @@ app.post('/upgradeplan',authmiddleware,requireredis,async (req,res)=>{
 app.post('/generatekey',authmiddleware,requireredis,async(req,res)=>{
   try {
     let apikey=generateapikey();
-    const existing=await Api.findOne({api:apikey});
+    let existing=true
     const username=req.user.username
-    if(existing) apikey=generateapikey();
-    console.log('here ');
     const user=await User.findOne({username});
+    if(!user)  return res.status(400).json({message:"User doesn't exist"});
+    while (existing){
+    apikey=generateapikey();
+    existing=await Api.findOne({api:apikey});
+    } 
 
+    const userid=user._id;
     
-    if(!user)  return res.status(400).json({message:"Duplicate: API key exists"});
 
-    const limit=null;
-    if (user.plan=='premium') limit=5;
-    else if(user.plan=='pro') limit=10;
+    console.log('here ');
+    let limit=0;
+    if (user.plan=='premium') limit=10;
+    else if(user.plan=='pro') limit=5;
     else limit=2;
+    console.log('here 2')
 
     try{
           await redispublisher.set(`API:${apikey}`,apikey,{EX:86400})
@@ -316,17 +321,24 @@ app.get('/getkey/:apikey',authmiddleware,requireredis,async (req,res)=>{
 
 //---------------------------------------------UNTESTED------------------------------------------
 
-app.post('/rotate/:id',authmiddleware,requireredis,async (req,res)=>{
-  const id=req.params.id;
-  if(!id) return res.status(400).json({message:"No ID"});
+app.post('/rotate/:key',authmiddleware,requireredis,async (req,res)=>{
+  const key=req.params.key;
+  if(!key) return res.status(400).json({message:"No API Key"});
   
 
-  const existingkey=await Api.findOne({_id:id});
+  const existingkey=await Api.findOne({api:key});
   if(!existingkey) return res.status(400).json({message:"API key doesn't exist"});
   const newkey=generateapikey();
   existingkey.api=newkey;
   await existingkey.save();
-  res.status(200).json({message:"API key rotated successfully"})
+  try{
+      await redispublisher.set(`API:${apikey}:limit`,limit,{EX:86400})
+      await redispublisher.set(`API:${apikey}:count`,0,{EX:86400})
+      await redispublisher.set(`API:${apikey}:limit`,limit,{EX:86400})
+  }catch(err){
+
+  }
+  res.status(200).json({message:"API key rotated successfully",newkey})
 })
 
 app.post('/revoke/:id',authmiddleware,requireredis,async (req,res)=>{
