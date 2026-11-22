@@ -322,33 +322,53 @@ app.get('/getkey/:apikey',authmiddleware,requireredis,async (req,res)=>{
 //---------------------------------------------UNTESTED------------------------------------------
 
 app.post('/rotate/:key',authmiddleware,requireredis,async (req,res)=>{
+  const oldkey=req.params.key;
+  if(!oldkey) return res.status(400).json({message:"No API Key"});
+  
+
+  const existingkey=await Api.findOne({api:oldkey});
+  if(!existingkey) return res.status(400).json({message:"API key doesn't exist"});
+  let newkey;
+  let duplicate=true;
+  while(duplicate){
+    newkey=generateapikey();
+    duplicate=await Api.findOne({api:newkey});
+
+  }
+  const expiry=existingkey.expiry;
+  const limit=existingkey.limit;
+  existingkey.api=newkey;
+
+  await redispublisher
+      .multi()
+      .del(`API:${oldkey}`, `API:${oldkey}:count`, `API:${oldkey}:limit`)
+      .set(`API:${newkey}`, newkey, { EX: expiry })
+      .set(`API:${newkey}:count`, 0, { EX: expiry })
+      .set(`API:${newkey}:limit`, existingkey.limit, { EX: expiry })
+      .exec();
+
+  await existingkey.save();
+
+  res.status(200).json({message:"API key rotated successfully",newkey})
+})
+
+app.post('/revoke/:key',authmiddleware,requireredis,async (req,res)=>{
   const key=req.params.key;
-  if(!key) return res.status(400).json({message:"No API Key"});
+  if(!key) return res.status(400).json({message:"No Key"});
   
 
   const existingkey=await Api.findOne({api:key});
   if(!existingkey) return res.status(400).json({message:"API key doesn't exist"});
-  const newkey=generateapikey();
-  existingkey.api=newkey;
-  await existingkey.save();
   try{
-      await redispublisher.set(`API:${apikey}:limit`,limit,{EX:86400})
-      await redispublisher.set(`API:${apikey}:count`,0,{EX:86400})
-      await redispublisher.set(`API:${apikey}:limit`,limit,{EX:86400})
+      await redispublisher
+      .multi()
+      .del(`API:${key}`, `API:${key}:count`, `API:${key}:limit`)
+      .exec();
   }catch(err){
-
+      return res.status(500).json({message:"Error revoking API key",error:err})
   }
-  res.status(200).json({message:"API key rotated successfully",newkey})
-})
+  await Api.deleteOne({api:key})
 
-app.post('/revoke/:id',authmiddleware,requireredis,async (req,res)=>{
-  const id=req.params.id;
-  if(!id) return res.status(400).json({message:"No ID"});
-  
-
-  const existingkey=await Api.findOne({_id:id});
-  if(!existingkey) return res.status(400).json({message:"API key doesn't exist"});
-  await Api.deleteOne({_id:id})
   res.status(200).json({message:"API key revoked successfully"})
 })
 
