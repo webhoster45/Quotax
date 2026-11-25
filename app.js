@@ -319,7 +319,6 @@ app.get('/getkey/:apikey',authmiddleware,requireredis,async (req,res)=>{
 
 
 
-//---------------------------------------------UNTESTED------------------------------------------
 
 app.post('/rotate/:key',authmiddleware,requireredis,async (req,res)=>{
   const oldkey=req.params.key;
@@ -373,7 +372,25 @@ app.post('/revoke/:key',authmiddleware,requireredis,async (req,res)=>{
 })
 
 
+//---------------------------------------------UNTESTED------------------------------------------
 
+app.get('/analytics:/apikey',authmiddleware,requireredis,async (req,res)=>{
+    try {
+      const apikey=req.params.apikey;
+      if (!apikey) return res.status(400).json({message:"NO Api Key"});
+      const found=await Api.findOne({apikey});
+
+      const [api,count,limit]=await Promise.all([
+         redispublisher.get(`API:${apikey}`),
+         redispublisher.get(`API:${apikey}:count`),
+         redispublisher.get(`API:${apikey}:limit`)
+      ])
+    
+      return res.status(200).json({api,count,limit})
+  } catch (error) {
+      return res.status(500).json({message:"Error revoking API key",error:err})
+  }
+})
 
 
 
