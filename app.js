@@ -94,9 +94,10 @@ async function claimevent(eventid,username){
   return key;
 }
 
-async function recordmetrics({eventtype,username,apikey,userid}){
+async function recordmetrics({eventtype,username,apikey,userid,endpoint}){
   const activity=`${username} ${eventtype} ${apikey} ${userid}`;
   await redispublisher.incr(`activity:${daykey()}`,1);
+  await redispublisher.zIncrBy(apikey,1,endpoint);
   if(eventtype==='api_count'){
     await redispublisher.incr(`${keys.apicount}:${apikey}`,1);
   }else if(eventtype==='total_requests_per_key'){
@@ -183,11 +184,22 @@ async function authmiddleware(req, res, next) {
 async function apimiddleware(req,res,next){
 try {
   const apikey=req.headers['x-api-key']
-    if(!apikey) return res.status(401).json({message:"API key is missing"});
+  if(!apikey) return res.status(401).json({message:"API key is missing"});
   const existingindb=await Api.findOne({apikey});
   const remainingms=await redispublisher.pTTL(`API:${apikey}`)
-  if(!existingindb) return res.status(401).json({message:"API key doesn't exist"})
-  if(remainingms==-2||remainingms<0)return res.status(401).json({message:"Key Expired"})
+  if(!existingindb){
+    await redispublisher
+    .multi()
+    .del(`API:${apikey}:count`)
+    .del(`API:${apikey}:count`)
+    .del(`API:${apikey}:limit`)
+    .exec()
+    return res.status(401).json({message:"API key doesn't exist"})
+  }
+  if(remainingms==-2||remainingms<0){
+    await Api.findOneAndDelete({apikey})
+    return res.status(401).json({message:"Key Expired"})
+  }
   req.apikey=apikey;
   return next()
 } catch (error) {
@@ -372,7 +384,32 @@ app.post('/revoke/:key',authmiddleware,requireredis,async (req,res)=>{
 })
 
 
+
+
 //---------------------------------------------UNTESTED------------------------------------------
+//Also Apimiddleware and recordmetrics needs to be tested
+
+app.get('/useapi',apimiddleware,sliding_window,requireredis,async (req,res)=>{
+
+})
+
+
+app.get('/event',authmiddleware,requireredis,async (req,res)=>{
+    try{
+       const {endpoint,eventtype,apikey}=req.body;
+       const username=req.user.username;
+       const userid=User.findOne({username})._id;
+       if(!userid) return res.status(400).json({message:"User doesn't exist"});
+       
+
+      if(!endpoint) return res.status(400).json({message:"No endpoint provided"});
+      recordmetrics({eventtype,username,apikey,userid,endpoint})
+      return res.status(200).json({message:"Event recorded successfully"})
+    }catch(error){
+      return res.status(400).json({message:"Test route route error",error})
+    }
+})
+
 
 app.get('/analytics:/apikey',authmiddleware,requireredis,async (req,res)=>{
     try {
@@ -380,13 +417,14 @@ app.get('/analytics:/apikey',authmiddleware,requireredis,async (req,res)=>{
       if (!apikey) return res.status(400).json({message:"NO Api Key"});
       const found=await Api.findOne({apikey});
 
-      const [api,count,limit]=await Promise.all([
+      const [api,count,limit,events]=await Promise.all([
          redispublisher.get(`API:${apikey}`),
          redispublisher.get(`API:${apikey}:count`),
-         redispublisher.get(`API:${apikey}:limit`)
+         redispublisher.get(`API:${apikey}:limit`),
+         redispublisher.zRangeWithScores(apikey,0,-1,{REV:true})
       ])
     
-      return res.status(200).json({api,count,limit})
+      return res.status(200).json({api,count,limit,events})
   } catch (error) {
       return res.status(500).json({message:"Error revoking API key",error:err})
   }
