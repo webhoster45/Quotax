@@ -389,8 +389,12 @@ app.post('/revoke/:key',authmiddleware,requireredis,async (req,res)=>{
 //---------------------------------------------UNTESTED------------------------------------------
 //Also Apimiddleware and recordmetrics needs to be tested
 
-app.get('/useapi',apimiddleware,sliding_window,requireredis,async (req,res)=>{
-
+app.get('/work',apimiddleware,sliding_window,requireredis,async (req,res)=>{
+  try{
+    return res.status(200).json({message:"Wasted API 👻"})
+  }catch(error){
+    return res.status(500).json({message:""})
+  }
 })
 
 
