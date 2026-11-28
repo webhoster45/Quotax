@@ -13,7 +13,7 @@ const Schema=mongoose.Schema;
 const bcrypt=require('bcrypt')
 
 
-const allowedevents=new Set(['api_count','total_requests_per_key']);
+const allowedevents=new Set(['api_count','total_requests_per_key','create_work']);
 
 const keys={
   apicount:'API Count:',
@@ -52,10 +52,13 @@ app.use(cors());
 app.use(express.json());
 app.use(express.urlencoded({extended:true}))
 
-function daykey(){
-  return newDate().toISOString().split(0,10)
+function daykey() {
+  const d = new Date();
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
 }
-
 function activitykey(){
   return `activity:${daykey()}`
 }
@@ -319,11 +322,15 @@ app.get('/listkeys',authmiddleware,requireredis,async (req,res)=>{
 })
 
 app.get('/getkey/:apikey',authmiddleware,requireredis,async (req,res)=>{
-   const apikey=req.params.apikey;
+   try{
+       const apikey=req.params.apikey;
    if(!apikey) return res.status(400).json({message:"No API key"})
     const findid=await Api.findOne({api:apikey})
    if(!findid) return res.status(400).json({message:"API key not found"});
    return res.status(200).json({message:"API key found",apikey:findid})
+   }catch(error){
+    return res.status(500).json({message:"Internal Server Error",error})
+   }
 })
 
 
@@ -398,24 +405,27 @@ app.get('/work',apimiddleware,sliding_window,requireredis,async (req,res)=>{
 })
 
 
-app.get('/event',authmiddleware,requireredis,async (req,res)=>{
+app.post('/event',authmiddleware,requireredis,async (req,res)=>{
     try{
-       const {endpoint,eventtype,apikey}=req.body;
+       const {endpoint,eventtype}=req.body;
        const username=req.user.username;
-       const userid=User.findOne({username})._id;
-       if(!userid) return res.status(400).json({message:"User doesn't exist"});
+       const apikey=req.headers['x-api-key']
+
+       const user=await User.findOne({username});
+       const userid=user?._id;
+       if(!userid) return res.status(400).json({message:"User id doesn't exist"});
        
 
-      if(!endpoint) return res.status(400).json({message:"No endpoint provided"});
-      recordmetrics({eventtype,username,apikey,userid,endpoint})
+      if(!endpoint||!eventtype) return res.status(400).json({message:"No endpoint or even type provided"});
+      await recordmetrics({eventtype,username,apikey,userid,endpoint})
       return res.status(200).json({message:"Event recorded successfully"})
     }catch(error){
-      return res.status(400).json({message:"Test route route error",error})
+      return res.status(500).json({message:"Internal Event error",error:error.message})
     }
 })
 
 
-app.get('/analytics:/apikey',authmiddleware,requireredis,async (req,res)=>{
+app.get('/analytics/:apikey',authmiddleware,requireredis,async (req,res)=>{
     try {
       const apikey=req.params.apikey;
       if (!apikey) return res.status(400).json({message:"NO Api Key"});
