@@ -99,7 +99,7 @@ async function claimevent(eventid,username){
 
 async function recordmetrics({eventtype,username,apikey,userid,endpoint}){
   const activity=`${username} ${eventtype} ${apikey} ${userid}`;
-  await redispublisher.incr(`activity:${daykey()}`,1);
+  await redispublisher.incr(`activity:${daykey()}`);
   await redispublisher.zIncrBy(apikey,1,endpoint);
   if(eventtype==='api_count'){
     await redispublisher.incr(`${keys.apicount}:${apikey}`,1);
@@ -116,7 +116,7 @@ async function sliding_window(req,res,next){
     const apikey=req.headers['x-api-key'];
     const limit=Number(await redispublisher.get(`API:${apikey}:limit`));
     const count=Number(await redispublisher.get(`API:${apikey}:count`));
-    if(!limit||!count) return res.status(401).json({message:"API key count or limit doesn't exist"});
+    if(limit===null||count===null) return res.status(401).json({message:"API key count or limit doesn't exist"});
     if(count>=limit) return res.status(429).json({message:"API key limit exceeded"});
     await redispublisher.incr(`API:${apikey}:count`,1);
     return next()
@@ -200,7 +200,7 @@ try {
     return res.status(401).json({message:"API key doesn't exist"})
   }
   if(remainingms==-2||remainingms<0){
-    await Api.findOneAndDelete({apikey})
+    await Api.findOneAndDelete({api:apikey})
     return res.status(401).json({message:"Key Expired"})
   }
   req.apikey=apikey;
@@ -396,7 +396,7 @@ app.post('/revoke/:key',authmiddleware,requireredis,async (req,res)=>{
 //---------------------------------------------UNTESTED------------------------------------------
 //Also Apimiddleware and recordmetrics needs to be tested
 
-app.get('/work',apimiddleware,sliding_window,requireredis,async (req,res)=>{
+app.get('/work',requireredis,apimiddleware,sliding_window,async (req,res)=>{
   try{
     return res.status(200).json({message:"Wasted API 👻"})
   }catch(error){
@@ -429,7 +429,7 @@ app.get('/analytics/:apikey',authmiddleware,requireredis,async (req,res)=>{
     try {
       const apikey=req.params.apikey;
       if (!apikey) return res.status(400).json({message:"NO Api Key"});
-      const found=await Api.findOne({apikey});
+      const found=await Api.findOne({api:apikey});
 
       const [api,count,limit,events]=await Promise.all([
          redispublisher.get(`API:${apikey}`),
@@ -440,7 +440,7 @@ app.get('/analytics/:apikey',authmiddleware,requireredis,async (req,res)=>{
     
       return res.status(200).json({api,count,limit,events})
   } catch (error) {
-      return res.status(500).json({message:"Error revoking API key",error:err})
+      return res.status(500).json({message:"Error revoking API key",error})
   }
 })
 
