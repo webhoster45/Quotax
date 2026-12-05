@@ -188,7 +188,7 @@ async function apimiddleware(req,res,next){
 try {
   const apikey=req.headers['x-api-key']
   if(!apikey) return res.status(401).json({message:"API key is missing"});
-  const existingindb=await Api.findOne({apikey});
+  const existingindb=await Api.findOne({api:apikey});
   const remainingms=await redispublisher.pTTL(`API:${apikey}`)
   if(!existingindb){
     await redispublisher
@@ -221,7 +221,7 @@ app.post('/registerorlogin',requireredis,async (req,res)=>{
     const existinguser=await User.findOne({username});
     if(existinguser){
       const exemail=existinguser.email
-      const passwordmatch=await bcrypt.compare(password,existinguser.password)
+      const passwordmatc=await bcrypt.compare(password,existinguser.password)
       if(exemail!=email) return res.status(403).json({message:"Invalid credentials"})
       if(!passwordmatch) return res.status(403).json({message:"Invalid credentials"})
       
