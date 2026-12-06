@@ -321,9 +321,9 @@ app.get('/listkeys',authmiddleware,requireredis,async (req,res)=>{
 
 })
 
-app.get('/getkey/:apikey',authmiddleware,requireredis,async (req,res)=>{
+app.get('/getkey',authmiddleware,requireredis,async (req,res)=>{
    try{
-       const apikey=req.params.apikey;
+       const apikey=req.headers['x-api-key']
    if(!apikey) return res.status(400).json({message:"No API key"})
     const findid=await Api.findOne({api:apikey})
    if(!findid) return res.status(400).json({message:"API key not found"});
@@ -393,8 +393,7 @@ app.post('/revoke/:key',authmiddleware,requireredis,async (req,res)=>{
 
 
 
-//---------------------------------------------UNTESTED------------------------------------------
-//Also Apimiddleware and recordmetrics needs to be tested
+
 
 app.get('/work',requireredis,apimiddleware,sliding_window,async (req,res)=>{
   try{
@@ -403,6 +402,7 @@ app.get('/work',requireredis,apimiddleware,sliding_window,async (req,res)=>{
     return res.status(500).json({message:""})
   }
 })
+
 
 
 app.post('/event',authmiddleware,requireredis,async (req,res)=>{
@@ -425,9 +425,9 @@ app.post('/event',authmiddleware,requireredis,async (req,res)=>{
 })
 
 
-app.get('/analytics/:apikey',authmiddleware,requireredis,async (req,res)=>{
+app.get('/analytics',authmiddleware,requireredis,async (req,res)=>{
     try {
-      const apikey=req.params.apikey;
+      const apikey=req.headers['x-api-key'];
       if (!apikey) return res.status(400).json({message:"NO Api Key"});
       const found=await Api.findOne({api:apikey});
 
